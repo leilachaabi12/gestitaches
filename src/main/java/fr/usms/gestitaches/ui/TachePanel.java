@@ -39,14 +39,21 @@ public class TachePanel extends JPanel {
             new DefaultComboBoxModel<>();
     private final JComboBox<Utilisateur> listeUtilisateurs =
             new JComboBox<>(utilisateursModel);
+    private final DefaultComboBoxModel<Utilisateur> filtreUtilisateursModel =
+            new DefaultComboBoxModel<>();
+    private final JComboBox<Utilisateur> filtreUtilisateurs =
+            new JComboBox<>(filtreUtilisateursModel);
     private final DefaultComboBoxModel<String> statutsModel = new DefaultComboBoxModel<>();
     private final JComboBox<String> listeStatuts = new JComboBox<>(statutsModel);
+    private final DefaultComboBoxModel<String> filtreStatutsModel = new DefaultComboBoxModel<>();
+    private final JComboBox<String> filtreStatuts = new JComboBox<>(filtreStatutsModel);
     private final JButton changerStatut = new JButton("Changer le statut");
     private final JTextField champTitre = new JTextField(20);
     private final JTextField champDescription = new JTextField(20);
     private final JTextField champEcheance = new JTextField(10);
     private final JLabel titreProjet = new JLabel("Selectionnez un projet.");
     private final Map<Integer, String> nomsUtilisateurs = new HashMap<>();
+    private boolean miseAJourFiltres;
     private Projet projet;
 
     public TachePanel(TacheService tacheService) {
@@ -61,6 +68,11 @@ public class TachePanel extends JPanel {
         listeTaches.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         listeTaches.setCellRenderer(creerRenduTache());
         listeUtilisateurs.setRenderer(creerRenduUtilisateur());
+        filtreUtilisateurs.setRenderer(creerRenduFiltreUtilisateur());
+        filtreStatutsModel.addElement("Tous les statuts");
+        filtreStatutsModel.addElement("à faire");
+        filtreStatutsModel.addElement("en cours");
+        filtreStatutsModel.addElement("terminé");
 
         JPanel formulaireCreation = new JPanel(new GridLayout(4, 1));
         JPanel ligneTitre = new JPanel(new FlowLayout(FlowLayout.LEFT));
@@ -89,7 +101,16 @@ public class TachePanel extends JPanel {
         ligneStatut.add(listeStatuts);
         ligneStatut.add(changerStatut);
 
-        JPanel actions = new JPanel(new GridLayout(3, 1));
+        JPanel ligneFiltres = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JButton reinitialiserFiltres = new JButton("Effacer les filtres");
+        ligneFiltres.add(new JLabel("Filtrer par statut :"));
+        ligneFiltres.add(filtreStatuts);
+        ligneFiltres.add(new JLabel("Filtrer par membre :"));
+        ligneFiltres.add(filtreUtilisateurs);
+        ligneFiltres.add(reinitialiserFiltres);
+
+        JPanel actions = new JPanel(new GridLayout(4, 1));
+        actions.add(ligneFiltres);
         actions.add(affectation);
         actions.add(ligneStatut);
         actions.add(formulaireCreation);
@@ -101,6 +122,20 @@ public class TachePanel extends JPanel {
         creer.addActionListener(event -> creerTache());
         assigner.addActionListener(event -> assignerUtilisateur());
         changerStatut.addActionListener(event -> changerStatut());
+        filtreStatuts.addActionListener(event -> {
+            if (!miseAJourFiltres) {
+                appliquerFiltreStatut();
+            }
+        });
+        filtreUtilisateurs.addActionListener(event -> {
+            if (!miseAJourFiltres) {
+                appliquerFiltreUtilisateur();
+            }
+        });
+        reinitialiserFiltres.addActionListener(event -> {
+            reinitialiserFiltres();
+            rafraichirTaches(null);
+        });
         listeTaches.addListSelectionListener(event -> {
             if (!event.getValueIsAdjusting()) {
                 afficherResponsableSelectionne();
@@ -114,9 +149,11 @@ public class TachePanel extends JPanel {
         if (projet == null) {
             titreProjet.setText("Selectionnez un projet.");
             tachesModel.clear();
+            reinitialiserFiltres();
             return;
         }
         titreProjet.setText("Projet : " + projet.getNom());
+        reinitialiserFiltres();
         rafraichirTaches(null);
     }
 
@@ -190,9 +227,12 @@ public class TachePanel extends JPanel {
             List<Utilisateur> utilisateurs = tacheService.listerUtilisateurs();
             utilisateursModel.removeAllElements();
             utilisateursModel.addElement(null);
+            filtreUtilisateursModel.removeAllElements();
+            filtreUtilisateursModel.addElement(null);
             nomsUtilisateurs.clear();
             for (Utilisateur utilisateur : utilisateurs) {
                 utilisateursModel.addElement(utilisateur);
+                filtreUtilisateursModel.addElement(utilisateur);
                 nomsUtilisateurs.put(utilisateur.getId(), utilisateur.getNom());
             }
         } catch (PersistanceException e) {
@@ -205,23 +245,71 @@ public class TachePanel extends JPanel {
             return;
         }
         try {
-            List<Tache> taches = tacheService.listerParProjet(projet.getId());
+            String statutFiltre = (String) filtreStatuts.getSelectedItem();
+            Utilisateur utilisateurFiltre =
+                    (Utilisateur) filtreUtilisateurs.getSelectedItem();
+            List<Tache> taches;
+            if (statutFiltre != null && !"Tous les statuts".equals(statutFiltre)) {
+                taches = tacheService.filtrerParStatut(projet.getId(), statutFiltre);
+            } else if (utilisateurFiltre != null) {
+                taches = tacheService.filtrerParUtilisateur(
+                        projet.getId(), utilisateurFiltre.getId());
+            } else {
+                taches = tacheService.listerParProjet(projet.getId());
+            }
             tachesModel.clear();
+            boolean selectionRetrouvee = false;
             for (Tache tache : taches) {
                 tachesModel.addElement(tache);
                 if (tache.getId().equals(tacheIdSelectionnee)) {
                     listeTaches.setSelectedValue(tache, true);
+                    selectionRetrouvee = true;
                 }
             }
-            if (tacheIdSelectionnee == null && !taches.isEmpty()) {
+            if (!selectionRetrouvee && !taches.isEmpty()) {
                 listeTaches.setSelectedIndex(0);
-            } else if (tacheIdSelectionnee == null) {
+            } else if (taches.isEmpty()) {
                 utilisateursModel.setSelectedItem(null);
             }
         } catch (IllegalArgumentException e) {
             afficherErreur(e.getMessage(), "Erreur");
         } catch (PersistanceException e) {
             afficherErreur(e.getMessage(), "Erreur de persistance");
+        }
+    }
+
+    private void appliquerFiltreStatut() {
+        String statut = (String) filtreStatuts.getSelectedItem();
+        if (statut != null && !"Tous les statuts".equals(statut)) {
+            miseAJourFiltres = true;
+            try {
+                filtreUtilisateurs.setSelectedIndex(0);
+            } finally {
+                miseAJourFiltres = false;
+            }
+        }
+        rafraichirTaches(null);
+    }
+
+    private void appliquerFiltreUtilisateur() {
+        if (filtreUtilisateurs.getSelectedItem() != null) {
+            miseAJourFiltres = true;
+            try {
+                filtreStatuts.setSelectedIndex(0);
+            } finally {
+                miseAJourFiltres = false;
+            }
+        }
+        rafraichirTaches(null);
+    }
+
+    private void reinitialiserFiltres() {
+        miseAJourFiltres = true;
+        try {
+            filtreStatuts.setSelectedIndex(0);
+            filtreUtilisateurs.setSelectedIndex(0);
+        } finally {
+            miseAJourFiltres = false;
         }
     }
 
@@ -263,6 +351,16 @@ public class TachePanel extends JPanel {
             JLabel etiquette = (JLabel) new DefaultListCellRenderer()
                     .getListCellRendererComponent(list,
                             value == null ? "Non assignée" : value.getNom(),
+                            index, isSelected, cellHasFocus);
+            return etiquette;
+        };
+    }
+
+    private ListCellRenderer<Utilisateur> creerRenduFiltreUtilisateur() {
+        return (list, value, index, isSelected, cellHasFocus) -> {
+            JLabel etiquette = (JLabel) new DefaultListCellRenderer()
+                    .getListCellRendererComponent(list,
+                            value == null ? "Tous les membres" : value.getNom(),
                             index, isSelected, cellHasFocus);
             return etiquette;
         };

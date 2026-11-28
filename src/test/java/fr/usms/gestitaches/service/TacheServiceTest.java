@@ -248,6 +248,46 @@ class TacheServiceTest {
                 () -> service.changerStatut(Integer.MAX_VALUE, "en cours"));
     }
 
+    @Test
+    void filtrerLesTachesParStatutSansModifierLesTachesDuProjet() {
+        service.creerTache(projetId, "À faire", null, null);
+        Tache enCours = service.creerTache(projetId, "En cours", null, null);
+        service.changerStatut(enCours.getId(), "en cours");
+        Tache terminee = service.creerTache(projetId, "Terminée", null, null);
+        service.changerStatut(terminee.getId(), "terminé");
+
+        List<Tache> resultats = service.filtrerParStatut(projetId, "en cours");
+
+        assertEquals(List.of("En cours"),
+                resultats.stream().map(Tache::getTitre).toList());
+        assertEquals(3, service.listerParProjet(projetId).size());
+    }
+
+    @Test
+    void filtrerLesTachesParMembreExistant() {
+        Tache alice = service.creerTache(projetId, "Tâche Alice", null, null);
+        service.assignerUtilisateur(alice.getId(), premierUtilisateurId);
+        Tache bob = service.creerTache(projetId, "Tâche Bob", null, null);
+        service.assignerUtilisateur(bob.getId(), secondUtilisateurId);
+        service.creerTache(projetId, "Tâche non assignée", null, null);
+
+        List<Tache> resultats = service.filtrerParUtilisateur(projetId, premierUtilisateurId);
+
+        assertEquals(List.of("Tâche Alice"),
+                resultats.stream().map(Tache::getTitre).toList());
+        assertEquals(premierUtilisateurId, resultats.getFirst().getUtilisateurId());
+    }
+
+    @Test
+    void refuserLesFiltresAvecUnStatutUnMembreOuUnProjetInvalide() {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.filtrerParStatut(projetId, "bloquée"));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.filtrerParUtilisateur(projetId, Integer.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.filtrerParStatut(Integer.MAX_VALUE, "en cours"));
+    }
+
     private int creerUtilisateur(String nom) throws SQLException {
         String sql = "INSERT INTO utilisateur (nom, email) VALUES (?, ?)";
         try (Connection connexion = DatabaseConnection.getConnection();

@@ -78,11 +78,26 @@ public class TacheDAO {
     }
 
     public List<Tache> trouverParProjet(int projetId) {
+        return trouverParProjetAvecFiltres(projetId, null, null);
+    }
+
+    public List<Tache> trouverParProjetEtStatut(int projetId, String statut) {
+        return trouverParProjetAvecFiltres(projetId, statut, null);
+    }
+
+    public List<Tache> trouverParProjetEtUtilisateur(int projetId, int utilisateurId) {
+        return trouverParProjetAvecFiltres(projetId, null, utilisateurId);
+    }
+
+    private List<Tache> trouverParProjetAvecFiltres(
+            int projetId, String statut, Integer utilisateurId) {
         String sql = """
                 SELECT id, titre, description, statut, echeance, date_limite,
                        utilisateur_id, projet_id
                 FROM tache
                 WHERE projet_id = ?
+                  AND (? IS NULL OR statut = ?)
+                  AND (? IS NULL OR utilisateur_id = ?)
                 ORDER BY id
                 """;
         List<Tache> taches = new ArrayList<>();
@@ -90,6 +105,20 @@ public class TacheDAO {
         try (Connection connexion = DatabaseConnection.getConnection();
              PreparedStatement instruction = connexion.prepareStatement(sql)) {
             instruction.setInt(1, projetId);
+            if (statut == null) {
+                instruction.setNull(2, Types.VARCHAR);
+                instruction.setNull(3, Types.VARCHAR);
+            } else {
+                instruction.setString(2, statut);
+                instruction.setString(3, statut);
+            }
+            if (utilisateurId == null) {
+                instruction.setNull(4, Types.INTEGER);
+                instruction.setNull(5, Types.INTEGER);
+            } else {
+                instruction.setInt(4, utilisateurId);
+                instruction.setInt(5, utilisateurId);
+            }
             try (ResultSet resultat = instruction.executeQuery()) {
                 while (resultat.next()) {
                     taches.add(lireTache(resultat));
@@ -97,7 +126,7 @@ public class TacheDAO {
             }
             return taches;
         } catch (SQLException e) {
-            throw new PersistanceException("Impossible de lire les tâches du projet.", e);
+            throw new PersistanceException("Impossible de filtrer les tâches du projet.", e);
         }
     }
 

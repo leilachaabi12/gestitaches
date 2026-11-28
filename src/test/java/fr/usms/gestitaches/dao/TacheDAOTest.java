@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
@@ -124,5 +127,70 @@ class TacheDAOTest {
 
         assertFalse(modifiee);
         assertEquals("en cours", tacheDAO.trouverParId(creee.getId()).getStatut());
+    }
+
+    @Test
+    void filtrerParStatutDansLeProjetSansInclureLesAutresProjets() {
+        tacheDAO.creer(new Tache(null, "À faire", null, "à faire",
+                null, null, null, projetId));
+        tacheDAO.creer(new Tache(null, "En cours", null, "en cours",
+                null, null, null, projetId));
+        int autreProjetId = projetDAO.creer("Autre projet").getId();
+        tacheDAO.creer(new Tache(null, "Autre projet", null, "en cours",
+                null, null, null, autreProjetId));
+
+        List<Tache> resultats = tacheDAO.trouverParProjetEtStatut(projetId, "en cours");
+
+        assertEquals(List.of("En cours"),
+                resultats.stream().map(Tache::getTitre).toList());
+        assertEquals(2, tacheDAO.trouverParProjet(projetId).size());
+    }
+
+    @Test
+    void filtrerParMembreSansInclureLesAutresMembresOuTachesNonAssignees() throws Exception {
+        int aliceId = creerUtilisateur("Alice");
+        int bobId = creerUtilisateur("Bob");
+        tacheDAO.creer(new Tache(null, "Alice 1", null, "à faire",
+                null, null, aliceId, projetId));
+        tacheDAO.creer(new Tache(null, "Alice 2", null, "en cours",
+                null, null, aliceId, projetId));
+        tacheDAO.creer(new Tache(null, "Bob", null, "à faire",
+                null, null, bobId, projetId));
+        tacheDAO.creer(new Tache(null, "Non assignée", null, "à faire",
+                null, null, null, projetId));
+
+        List<Tache> resultats = tacheDAO.trouverParProjetEtUtilisateur(projetId, aliceId);
+
+        assertEquals(List.of("Alice 1", "Alice 2"),
+                resultats.stream().map(Tache::getTitre).toList());
+        assertTrue(resultats.stream().allMatch(tache -> aliceId == tache.getUtilisateurId()));
+    }
+
+    @Test
+    void traiterLeStatutRechercheCommeUneValeurEtNonCommeDuSql() {
+        tacheDAO.creer(new Tache(null, "Tâche", null, "en cours",
+                null, null, null, projetId));
+
+        List<Tache> resultats =
+                tacheDAO.trouverParProjetEtStatut(projetId, "' OR 1=1 --");
+
+        assertTrue(resultats.isEmpty());
+    }
+
+    private int creerUtilisateur(String nom) throws SQLException {
+        String sql = "INSERT INTO utilisateur (nom, email) VALUES (?, ?)";
+        try (Connection connexion = DatabaseConnection.getConnection();
+             PreparedStatement instruction =
+                     connexion.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            instruction.setString(1, nom);
+            instruction.setString(2, nom.toLowerCase() + "@example.test");
+            instruction.executeUpdate();
+            try (ResultSet clefs = instruction.getGeneratedKeys()) {
+                if (!clefs.next()) {
+                    throw new SQLException("Aucun identifiant de test généré.");
+                }
+                return clefs.getInt(1);
+            }
+        }
     }
 }

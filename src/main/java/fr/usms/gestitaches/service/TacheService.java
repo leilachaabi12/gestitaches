@@ -58,10 +58,26 @@ public class TacheService {
     }
 
     public List<Tache> listerParProjet(int projetId) {
-        if (projetDAO.trouverParId(projetId) == null) {
-            throw new IllegalArgumentException("Le projet sélectionné n'existe pas.");
-        }
+        verifierProjet(projetId);
         return tacheDAO.trouverParProjet(projetId);
+    }
+
+    public List<Tache> filtrerParStatut(int projetId, String statut) {
+        verifierProjet(projetId);
+        if (!STATUT_INITIAL.equals(statut)
+                && !STATUT_EN_COURS.equals(statut)
+                && !STATUT_TERMINE.equals(statut)) {
+            throw new IllegalArgumentException("Le statut demandé n'est pas autorisé.");
+        }
+        return tacheDAO.trouverParProjetEtStatut(projetId, statut);
+    }
+
+    public List<Tache> filtrerParUtilisateur(int projetId, int utilisateurId) {
+        verifierProjet(projetId);
+        if (utilisateurDAO.trouverParId(utilisateurId) == null) {
+            throw new IllegalArgumentException("Le membre sélectionné n'existe pas.");
+        }
+        return tacheDAO.trouverParProjetEtUtilisateur(projetId, utilisateurId);
     }
 
     public List<Utilisateur> listerUtilisateurs() {
@@ -108,5 +124,11 @@ public class TacheService {
                     "Le statut de la tâche a changé; rechargez-la avant de réessayer.");
         }
         return tacheDAO.trouverParId(tacheId);
+    }
+
+    private void verifierProjet(int projetId) {
+        if (projetDAO.trouverParId(projetId) == null) {
+            throw new IllegalArgumentException("Le projet sélectionné n'existe pas.");
+        }
     }
 }
